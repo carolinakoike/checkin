@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Check-in – Scanner</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f6f7f9;
+      margin: 0;
+      padding: 20px;
+    }
+    .card {
+      max-width: 420px;
+      margin: 0 auto;
+      background: #fff;
+      padding: 20px;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, .08);
+      text-align: center;
+    }
+    #reader { margin-top: 16px; }
+    .msg {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 10px;
+      font-size: 16px;
+    }
+    .ok { background: #e6fffb; border: 1px solid #87e8de; }
+    .error { background: #fff1f0; border: 1px solid #ffa39e; }
+    .muted { color: #666; font-size: 14px; }
+    button {
+      margin-top: 16px;
+      padding: 12px 18px;
+      border-radius: 10px;
+      border: 1px solid #ccc;
+      background: #fff;
+      cursor: pointer;
+      font-size: 16px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="card">
+    <h1>Check-in</h1>
+    <p class="muted">Aponte a câmera para o QR Code do participante</p>
+
+    <div id="reader"></div>
+
+    <div id="result" style="display:none"></div>
+
+    <button id="resumeBtn" style="display:none">
+      Escanear próximo
+    </button>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <script>
+    const resultEl = document.getElementById("result");
+    const resumeBtn = document.getElementById("resumeBtn");
+
+    const qr = new Html5Qrcode("reader");
+
+    let locked = false;
+
+    function showMessage(type, html) {
+      resultEl.className = "msg " + type;
+      resultEl.innerHTML = html;
+      resultEl.style.display = "block";
+    }
+
+    async function validateToken(qrText) {
+      if (locked) return;
+      locked = true;
+
+      try {
+        const resp = await fetch("/api/checkin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: qrText })
+        });
+
+        const data = await resp.json();
+
+        if (data.status === "OK") {
+          showMessage("ok", `✅ ${data.name}<br>${data.time}`);
+        } else if (data.status === "ALREADY_USED") {
+          showMessage("error", `❌ QR já utilizado<br>${data.time || ""}`);
+        } else {
+          showMessage("error", `⚠️ ${data.message || "QR inválido"}`);
+        }
+
+        await qr.pause(true);
+        resumeBtn.style.display = "block";
+      } catch (err) {
+        showMessage("error", "⚠️ Erro ao comunicar com o servidor");
+        locked = false;
+      }
+    }
+
+    async function onScanSuccess(decodedText) {
+      if (!decodedText || locked) return;
+      await validateToken(decodedText.trim());
+    }
+
+    resumeBtn.onclick = async () => {
+      resultEl.style.display = "none";
+      resumeBtn.style.display = "none";
+      locked = false;
+      await qr.resume();
+    };
+
+    qr.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 250 } },
+      onScanSuccess
+    );
+  </script>
+</body>
+</html>
